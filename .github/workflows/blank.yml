@@ -1,0 +1,51 @@
+
+name: Preparar NexaBlock
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  preparar:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Extraer proyecto
+        run: |
+          ZIP="$(find . -maxdepth 3 -type f -iname 'NexaBlock-Android-Starter.zip' -print -quit)"
+
+          if [ -z "$ZIP" ]; then
+            echo "ERROR: No se encontró NexaBlock-Android-Starter.zip"
+            exit 1
+          fi
+
+          mkdir -p /tmp/nexablock
+          unzip -q "$ZIP" -d /tmp/nexablock
+
+          PROJECT_DIR="$(find /tmp/nexablock -name settings.gradle.kts -type f -print -quit | xargs dirname)"
+
+          if [ -z "$PROJECT_DIR" ] || [ ! -f "$PROJECT_DIR/app/build.gradle.kts" ]; then
+            echo "ERROR: Estructura Android incompleta."
+            exit 1
+          fi
+
+          cp -a "$PROJECT_DIR"/. .
+          rm -f "$ZIP"
+
+      - name: Guardar archivos
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+
+          if ! git diff --cached --quiet; then
+            git commit -m "Preparar proyecto NexaBlock"
+            git push
+          else
+            echo "No hay cambios para guardar."
+          fi
