@@ -1,0 +1,97 @@
+name: Compilar NexaBlock APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '**'
+      - '!README.md'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nexablock-android-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Descargar repositorio
+        uses: actions/checkout@v4
+
+      - name: Preparar Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Preparar Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Preparar Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Localizar proyecto Android
+        shell: bash
+        run: |
+          set -euo pipefail
+          PROJECT_DIR=""
+
+          if [ -f "./settings.gradle" ] || [ -f "./settings.gradle.kts" ]; then
+            PROJECT_DIR="$GITHUB_WORKSPACE"
+          else
+            ZIP="$(find . -maxdepth 4 -type f -iname 'NexaBlock-Android-Starter.zip' -print -quit)"
+            if [ -z "$ZIP" ]; then
+              ZIP="$(find . -maxdepth 4 -type f -iname '*.zip' -print -quit)"
+            fi
+            if [ -z "$ZIP" ]; then
+              echo "::error::No hay proyecto Gradle en la raíz ni un ZIP de proyecto Android."
+              exit 1
+            fi
+
+            mkdir -p "$RUNNER_TEMP/nexablock-unzip"
+            unzip -q "$ZIP" -d "$RUNNER_TEMP/nexablock-unzip"
+            PROJECT_DIR="$(find "$RUNNER_TEMP/nexablock-unzip" -type f \\( -name settings.gradle -o -name settings.gradle.kts \\) -print -quit | xargs -r dirname)"
+          fi
+
+          if [ -z "$PROJECT_DIR" ] || [ ! -d "$PROJECT_DIR" ]; then
+            echo "::error::No se encontró settings.gradle ni settings.gradle.kts dentro del proyecto."
+            find "$RUNNER_TEMP/nexablock-unzip" -maxdepth 4 -type f 2>/dev/null | head -80 || true
+            exit 1
+          fi
+
+          echo "PROJECT_DIR=$PROJECT_DIR" >> "$GITHUB_ENV"
+          echo "Proyecto localizado en: $PROJECT_DIR"
+          ls -la "$PROJECT_DIR"
+
+      - name: Compilar APK debug
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$PROJECT_DIR"
+
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+            ./gradlew --no-daemon --stacktrace assembleDebug
+          else
+            echo "No hay Gradle Wrapper. Se usará Gradle 8.11.1 como alternativa."
+            if [ ! -x "$RUNNER_TEMP/gradle-8.11.1/bin/gradle" ]; then
+              curl -fsSL https://services.gradle.org/distributions/gradle-8.11.1-bin.zip -o "$RUNNER_TEMP/gradle.zip"
+              unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP"
+            fi
+            "$RUNNER_TEMP/gradle-8.11.1/bin/gradle" --no-daemon --stacktrace assembleDebug
+          fi
+
+      - name: Publicar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: NexaBlock-APK
+          path: |
+            ${{ env.PROJECT_DIR }}/**/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
