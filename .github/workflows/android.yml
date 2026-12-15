@@ -47,7 +47,18 @@ jobs:
             exit 1
           fi
 
+          # sdkmanager puede cerrar stdin antes de que yes termine.
+          # Desactivamos pipefail solo para esta tubería y verificamos
+          # explícitamente el código de salida de sdkmanager.
+          set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null
+          LICENSE_STATUS=${PIPESTATUS[1]}
+          set -o pipefail
+          if [ "$LICENSE_STATUS" -ne 0 ]; then
+            echo "::error::sdkmanager no pudo aceptar las licencias (código $LICENSE_STATUS)."
+            exit "$LICENSE_STATUS"
+          fi
+
           "$SDKMANAGER" --install \
             "platform-tools" \
             "platforms;android-35" \
